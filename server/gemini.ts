@@ -1,4 +1,4 @@
-import { GoogleGenAI } from '@google/genai';
+import { getGeminiClient } from './geminiCredentials.ts';
 import {
   DEFAULT_STUDIO_DEPTH,
   sanitizeStudioDepth,
@@ -9,23 +9,6 @@ import {
   type StudioDepthSettings,
   type TtsModelId,
 } from '../src/types/story.ts';
-
-// Shared general Gemini client (for Bengali script writing, narration polish, and Banglish transliteration)
-let ai: GoogleGenAI | undefined;
-function getAi() {
-  if (!process.env.GEMINI_API_KEY) throw new Error('GEMINI_API_KEY is not configured.');
-  return (ai ??= new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY }));
-}
-
-// Dedicated v1beta client for Gemini 3.8 TTS models (speechMetadata & speechConfig require v1beta)
-let ttsAi: GoogleGenAI | undefined;
-function getTtsAi() {
-  if (!process.env.GEMINI_API_KEY) throw new Error('GEMINI_API_KEY is not configured.');
-  return (ttsAi ??= new GoogleGenAI({
-    apiKey: process.env.GEMINI_API_KEY,
-    apiVersion: 'v1beta',
-  }));
-}
 
 export interface SingleTtsParams {
   mode: 'single';
@@ -904,7 +887,7 @@ export async function generateBengaliTtsUnary(params: TtsRequestParams) {
   let lastError: unknown;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const response = await getTtsAi().models.generateContent(payload as never);
+      const response = await getGeminiClient(true).models.generateContent(payload as never);
       const inlineData = response.candidates?.[0]?.content?.parts?.[0]?.inlineData;
       const base64Audio = inlineData?.data;
 
@@ -1068,7 +1051,7 @@ export async function* generateConsistentLongVideoTts(
 
 export async function* streamBengaliTtsPcm(params: TtsRequestParams): AsyncGenerator<string> {
   const payload = buildTtsPayload(params);
-  const stream = await getTtsAi().models.generateContentStream(payload as never);
+  const stream = await getGeminiClient(true).models.generateContentStream(payload as never);
   for await (const chunk of stream) {
     const data = chunk.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
     if (data) {
@@ -1140,7 +1123,7 @@ export async function runBengaliStoryAssist(params: StoryAssistParams): Promise<
     userPrompt = `Write a Bengali storytelling script about: ${promptOrDraft}`;
   }
 
-  const response = await getAi().models.generateContent({
+  const response = await getGeminiClient().models.generateContent({
     model: 'gemini-4-hydrogen',
     contents: userPrompt,
     config: {

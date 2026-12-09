@@ -4,6 +4,12 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { requireGoogleUser, type AuthenticatedRequest } from './server/auth.ts';
 import {
+  formatGeminiError,
+  getGeminiClient,
+  hostedGeminiKeyAvailable,
+  requireGeminiCredentials,
+} from './server/geminiCredentials.ts';
+import {
   ALLOWED_CADENCES,
   ALLOWED_PACES,
   ALLOWED_TTS_MODELS,
@@ -28,47 +34,6 @@ import {
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-
-function formatGeminiError(err: unknown, model?: string): { status: number; message: string } {
-  const raw = err instanceof Error ? err.message : String(err);
-  if (raw.includes('API_KEY_INVALID') || raw.includes('PERMISSION_DENIED') || raw.includes('403')) {
-    return {
-      status: 403,
-      message:
-        'Gemini API key permission error. Please verify your API key in the Settings > Secrets panel.',
-    };
-  }
-  if (raw.includes('RESOURCE_EXHAUSTED') || raw.includes('429')) {
-    const isZeroFreeLimit =
-      raw.includes('limit: 0') ||
-      raw.includes('limit:0') ||
-      model === 'gemini-2.5-pro-preview-tts';
-
-    if (model === 'gemini-2.5-pro-preview-tts' && isZeroFreeLimit) {
-      return {
-        status: 429,
-        message:
-          'Google sets free-tier Gemini API quota for Gemini 2.5 Pro Preview TTS to 0 (AI Studio Playground uses a separate browser-only web quota, not your API key). To use 2.5 Pro TTS inside this app, attach a billing-enabled key in Settings > Secrets—or switch to Gemini 3.8 Flash TTS or Gemini 2.5 Flash Preview TTS on the free tier.',
-      };
-    }
-
-    return {
-      status: 429,
-      message:
-        'Free-tier requests-per-minute quota reached briefly for this model. Wait ~15 seconds and click Generate again, or switch to Gemini 3.8 Flash Lite TTS.',
-    };
-  }
-  if (raw.includes('INVALID_ARGUMENT') || raw.includes('400')) {
-    return {
-      status: 400,
-      message: 'The TTS request could not be processed. Check your text and selected voice model.',
-    };
-  }
-  return {
-    status: 500,
-    message: 'An unexpected error occurred while generating Bengali speech. Please try again.',
-  };
-}
 
 function parseOptionalSeed(raw: unknown): number | undefined {
   if (typeof raw === 'number' && Number.isInteger(raw) && raw > 0 && raw <= 2147483647) {
@@ -243,6 +208,10 @@ async function sendStreamedBody(res: Response, body: Buffer | string) {
 }
 
 function registerApiRoutes() {
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-transform');
+    next();
+  });
   app.use(express.json({ limit: '5mb' }));
 
   app.get('/api/health', (_req, res) => {
@@ -251,6 +220,30 @@ function registerApiRoutes() {
       models: ALLOWED_TTS_MODELS,
       voices: ALLOWED_VOICES,
     });
+  });
+
+  app.get('/api/config', (_req, res) => {
+    res.json({ hostedKeyAvailable: hostedGeminiKeyAvailable(), personalKeysSupported: true });
+  });
+
+  app.post('/api/gemini/check', requireGoogleUser, requireGeminiCredentials, async (_req, res) => {
+    try {
+      const availableModels = new Set<string>();
+      const models = await getGeminiClient(true).models.list({
+        config: {
+          pageSize: 1000,
+          abortSignal: AbortSignal.timeout(15000),
+          httpOptions: { timeout: 15000, retryOptions: { attempts: 1 } },
+        },
+      });
+      for await (const model of models) {
+        if (typeof model.name === 'string') availableModels.add(model.name.replace(/^models\//, ''));
+      }
+      res.json({ ok: true, models: ALLOWED_TTS_MODELS.filter(model => availableModels.has(model)) });
+    } catch (error) {
+      const formatted = formatGeminiError(error);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
   });
 
   // Splits a long 16–20 min Bengali script into balanced ~1,550-char paragraph-aligned chapters
@@ -282,14 +275,7 @@ function registerApiRoutes() {
   });
 
   // Synthesizes & broadcast-masters ONE chapter and returns raw binary audio/wav (zero Base64 bloat!)
-  app.post('/api/tts/chapter', requireGoogleUser, async (req: AuthenticatedRequest, res: Response) => {
-    if (!process.env.GEMINI_API_KEY) {
-      res.status(500).json({
-        error: 'GEMINI_API_KEY is not configured on the server. Please check Settings > Secrets.',
-      });
-      return;
-    }
-
+  app.post('/api/tts/chapter', requireGoogleUser, requireGeminiCredentials, async (req: AuthenticatedRequest, res: Response) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const validation = validateTtsBody({ ...body, mode: 'single' });
     if (!validation.ok || validation.data.mode !== 'single') {
@@ -309,19 +295,12 @@ function registerApiRoutes() {
       await sendStreamedBody(res, result.wavBuffer);
     } catch (err) {
       if (res.headersSent) { res.destroy(); return; }
-      const formatted = formatGeminiError(err, validation.data.model);
+      const formatted = formatGeminiError(err);
       res.status(formatted.status).json({ error: formatted.message });
     }
   });
 
-  app.post('/api/tts/generate', requireGoogleUser, async (req: AuthenticatedRequest, res: Response) => {
-    if (!process.env.GEMINI_API_KEY) {
-      res.status(500).json({
-        error: 'GEMINI_API_KEY is not configured on the server. Please check Settings > Secrets.',
-      });
-      return;
-    }
-
+  app.post('/api/tts/generate', requireGoogleUser, requireGeminiCredentials, async (req: AuthenticatedRequest, res: Response) => {
     const validation = validateTtsBody((req.body ?? {}) as Record<string, unknown>);
     if (!validation.ok) {
       res.status(400).json({ error: validation.error });
@@ -340,7 +319,7 @@ function registerApiRoutes() {
       }));
     } catch (err) {
       if (res.headersSent) { res.destroy(); return; }
-      const formatted = formatGeminiError(err, validation.data.model);
+      const formatted = formatGeminiError(err);
       res.status(formatted.status).json({ error: formatted.message });
     }
   });
@@ -350,14 +329,8 @@ function registerApiRoutes() {
   app.post(
     '/api/tts/generate-video',
     requireGoogleUser,
+    requireGeminiCredentials,
     async (req: AuthenticatedRequest, res: Response) => {
-      if (!process.env.GEMINI_API_KEY) {
-        res.status(500).json({
-          error: 'GEMINI_API_KEY is not configured on the server. Please check Settings > Secrets.',
-        });
-        return;
-      }
-
       const body = (req.body ?? {}) as Record<string, unknown>;
       const validation = validateTtsBody({ ...body, mode: 'single' });
       if (!validation.ok || validation.data.mode !== 'single') {
@@ -371,7 +344,7 @@ function registerApiRoutes() {
         typeof body.paragraphPauseMs === 'number' ? body.paragraphPauseMs : 850;
 
       res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('Cache-Control', 'no-store, no-transform');
       res.setHeader('Connection', 'keep-alive');
       res.flushHeaders?.();
 
@@ -384,21 +357,14 @@ function registerApiRoutes() {
         }
         res.end();
       } catch (err) {
-        const formatted = formatGeminiError(err, validation.data.model);
+        const formatted = formatGeminiError(err);
         res.write(`data: ${JSON.stringify({ type: 'error', error: formatted.message })}\n\n`);
         res.end();
       }
     },
   );
 
-  app.post('/api/tts/stream', requireGoogleUser, async (req: AuthenticatedRequest, res: Response) => {
-    if (!process.env.GEMINI_API_KEY) {
-      res.status(500).json({
-        error: 'GEMINI_API_KEY is not configured on the server. Please check Settings > Secrets.',
-      });
-      return;
-    }
-
+  app.post('/api/tts/stream', requireGoogleUser, requireGeminiCredentials, async (req: AuthenticatedRequest, res: Response) => {
     const validation = validateTtsBody((req.body ?? {}) as Record<string, unknown>);
     if (!validation.ok) {
       res.status(400).json({ error: validation.error });
@@ -406,7 +372,7 @@ function registerApiRoutes() {
     }
 
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Cache-Control', 'no-store, no-transform');
     res.setHeader('Connection', 'keep-alive');
     res.flushHeaders?.();
 
@@ -420,20 +386,13 @@ function registerApiRoutes() {
       res.write(`data: ${JSON.stringify({ type: 'done', totalBytes, durationSec, sampleRate: 24000 })}\n\n`);
       res.end();
     } catch (err) {
-      const formatted = formatGeminiError(err, validation.data.model);
+      const formatted = formatGeminiError(err);
       res.write(`data: ${JSON.stringify({ type: 'error', error: formatted.message })}\n\n`);
       res.end();
     }
   });
 
-  app.post('/api/story/assist', requireGoogleUser, async (req: AuthenticatedRequest, res: Response) => {
-    if (!process.env.GEMINI_API_KEY) {
-      res.status(500).json({
-        error: 'GEMINI_API_KEY is not configured on the server. Please check Settings > Secrets.',
-      });
-      return;
-    }
-
+  app.post('/api/story/assist', requireGoogleUser, requireGeminiCredentials, async (req: AuthenticatedRequest, res: Response) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const action = body.action;
     if (action !== 'write' && action !== 'polish' && action !== 'transliterate') {

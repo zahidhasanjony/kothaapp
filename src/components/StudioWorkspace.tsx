@@ -395,8 +395,8 @@ export function StudioWorkspace({
               Calm, consistent Bengali storytelling for full-length videos.
             </h1>
             <p className="mt-3 text-sm sm:text-base text-neutral-600 leading-relaxed max-w-xl">
-              Sign in with your Gmail address to narrate emotional Bengali life-stories with a
-              locked voice seed, paragraph loudness-matching, and reflective pauses across both{' '}
+              Sign in with Google and connect your own Gemini key to use your project’s quota.
+              Narrate Bengali life-stories with a consistent voice, balanced loudness, and reflective pauses using{' '}
               <span className="font-medium text-neutral-900">Gemini 3.8 Flash TTS</span> and{' '}
               <span className="font-medium text-neutral-900">Gemini 3.8 Flash Lite TTS</span>.
             </p>

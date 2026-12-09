@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { LogOut, ChevronDown } from 'lucide-react';
+import { LogOut, ChevronDown, KeyRound, Check } from 'lucide-react';
 
 export type NavTab = 'studio' | 'dialogue' | 'templates' | 'library';
 
@@ -13,6 +13,9 @@ interface TopBarProps {
   onSignIn: () => void;
   onSignOut: () => void;
   savedCount: number;
+  hasPersonalKey: boolean;
+  onManageGeminiKey: () => void;
+  geminiKeyBusy?: boolean;
 }
 
 const NAV_ITEMS: Array<{ id: NavTab; label: string }> = [
@@ -31,6 +34,9 @@ export function TopBar({
   onSignIn,
   onSignOut,
   savedCount,
+  hasPersonalKey,
+  onManageGeminiKey,
+  geminiKeyBusy = false,
 }: TopBarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -47,7 +53,7 @@ export function TopBar({
 
   return (
     <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-xs border-b border-neutral-200">
-      <div className="max-w-[1360px] mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3 sm:gap-6 lg:gap-8">
+      <div className="max-w-[1360px] mx-auto px-3 sm:px-6 lg:px-8 min-h-16 py-2 flex flex-wrap items-center justify-between gap-2 sm:gap-4 lg:gap-8">
         {/* Zone 1: Single-line Brand Wordmark */}
         <button
           type="button"
@@ -58,7 +64,7 @@ export function TopBar({
         </button>
 
         {/* Zone 2: Clean single-line navigation links */}
-        <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-7">
+        <nav aria-label="Primary navigation" className="hidden lg:flex items-center gap-6">
           {NAV_ITEMS.map((item) => {
             const active = activeTab === item.id;
             return (
@@ -83,8 +89,25 @@ export function TopBar({
           })}
         </nav>
 
-        {/* Zone 3: Single primary action (Google Sign-In / Account Menu) */}
-        <div className="flex items-center shrink-0" ref={menuRef}>
+        <div className="flex items-center gap-2 shrink-0 max-w-full ml-auto" ref={menuRef}>
+          <button
+            type="button"
+            onClick={() => {
+              setMenuOpen(false);
+              onManageGeminiKey();
+            }}
+            disabled={geminiKeyBusy}
+            aria-haspopup="dialog"
+            aria-label={hasPersonalKey ? 'Manage connected Gemini key' : 'Connect your own Gemini key'}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-60 ${
+              hasPersonalKey
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50'
+            }`}
+          >
+            {hasPersonalKey ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />}
+            {geminiKeyBusy ? 'Checking key…' : hasPersonalKey ? 'Key connected' : 'Gemini key'}
+          </button>
           {!authReady ? (
             <div className="h-9 w-36 bg-neutral-100 rounded-lg animate-pulse" />
           ) : !user ? (
@@ -121,7 +144,7 @@ export function TopBar({
                     {(user.displayName || user.email || 'U').charAt(0).toUpperCase()}
                   </span>
                 )}
-                <span className="text-xs font-medium text-neutral-800 max-w-[96px] sm:max-w-[160px] truncate">
+                <span className="hidden sm:inline text-xs font-medium text-neutral-800 max-w-[120px] xl:max-w-[160px] truncate">
                   {user.email || user.displayName}
                 </span>
                 <ChevronDown className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
@@ -154,7 +177,7 @@ export function TopBar({
       </div>
 
       {/* Mobile tab strip */}
-      <div className="md:hidden border-t border-neutral-100 px-4 flex items-center gap-4 overflow-x-auto">
+      <div className="lg:hidden border-t border-neutral-100 px-4 flex items-center gap-4 overflow-x-auto">
         {NAV_ITEMS.map((item) => {
           const active = activeTab === item.id;
           return (

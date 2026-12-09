@@ -5,6 +5,7 @@ import { StoryLibrary } from './components/StoryLibrary';
 import { StudioWorkspace, type VideoProgressState } from './components/StudioWorkspace';
 import { TemplatesGallery } from './components/TemplatesGallery';
 import { TopBar, type NavTab } from './components/TopBar';
+import { GeminiKeyDialog } from './components/GeminiKeyDialog';
 import {
   STORYTELLING_PRESETS,
   STORY_TEMPLATES,
@@ -59,6 +60,17 @@ function StudioApp() {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [isSigningIn, setIsSigningIn] = useState(false);
+  const [hasPersonalKey, setHasPersonalKey] = useState(false);
+  const [hostedKeyAvailable, setHostedKeyAvailable] = useState(false);
+  const [geminiKeyDialogOpen, setGeminiKeyDialogOpen] = useState(false);
+  const [isCheckingGeminiKey, setIsCheckingGeminiKey] = useState(false);
+  const [geminiKeyError, setGeminiKeyError] = useState<string | null>(null);
+  // Personal credentials are deliberately kept out of persistent storage and user profiles.
+  const personalGeminiKeyRef = useRef<{ uid: string; key: string } | null>(null);
+  const authUserRef = useRef<User | null>(null);
+  const credentialVersionRef = useRef(0);
+  const keyCheckControllerRef = useRef<AbortController | null>(null);
+  const assistControllerRef = useRef<AbortController | null>(null);
 
   const [activeTab, setActiveTab] = useState<NavTab>('studio');
   const [savedStories, setSavedStories] = useState<StoryScriptRecord[]>([]);
@@ -154,6 +166,121 @@ function StudioApp() {
   const abortControllerRef = useRef<AbortController | null>(null);
   const pcmPlayerRef = useRef<ProgressivePcmPlayer | null>(null);
 
+  const clearPersonalGeminiKey = useCallback(() => {
+    credentialVersionRef.current += 1;
+    personalGeminiKeyRef.current = null;
+    keyCheckControllerRef.current?.abort();
+    assistControllerRef.current?.abort();
+    abortControllerRef.current?.abort();
+    pcmPlayerRef.current?.stop();
+    setHasPersonalKey(false);
+    setIsCheckingGeminiKey(false);
+    setGeminiKeyError(null);
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch('/api/config', { cache: 'no-store', signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const config = (await response.json()) as { hostedKeyAvailable?: boolean };
+        setHostedKeyAvailable(config.hostedKeyAvailable === true);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
+
+  const ensureGeminiConnection = () => {
+    if ((user && personalGeminiKeyRef.current?.uid === user.uid) || hostedKeyAvailable) return true;
+    setGeminiKeyError(null);
+    setGeminiKeyDialogOpen(true);
+    return false;
+  };
+
+  const getApiHeaders = async (): Promise<Record<string, string>> => {
+    const requestUser = user;
+    const version = credentialVersionRef.current;
+    if (!requestUser || authUserRef.current?.uid !== requestUser.uid) {
+      throw new DOMException('Your sign-in session changed.', 'AbortError');
+    }
+    const idToken = await requestUser.getIdToken();
+    if (authUserRef.current?.uid !== requestUser.uid || version !== credentialVersionRef.current) {
+      throw new DOMException('Your Gemini connection changed.', 'AbortError');
+    }
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    };
+    const credential = personalGeminiKeyRef.current;
+    if (credential?.uid === requestUser.uid) {
+      headers['X-Gemini-API-Key'] = credential.key;
+    } else if (!hostedKeyAvailable) {
+      setGeminiKeyDialogOpen(true);
+      throw new Error('Connect your Gemini API key to use your project’s quota.');
+    }
+    return headers;
+  };
+
+  const handleConnectGeminiKey = async (rawKey: string) => {
+    const requestUser = authUserRef.current;
+    if (!requestUser) {
+      setGeminiKeyError('Sign in with Google before connecting your key.');
+      return;
+    }
+    const key = rawKey.trim();
+    if (key.length < 20 || key.length > 512 || /\s/.test(key)) {
+      setGeminiKeyError('Paste a complete Gemini API key without spaces.');
+      return;
+    }
+    keyCheckControllerRef.current?.abort();
+    const controller = new AbortController();
+    keyCheckControllerRef.current = controller;
+    const version = ++credentialVersionRef.current;
+    const timeout = window.setTimeout(() => controller.abort(), 20000);
+    setGeminiKeyError(null);
+    setIsCheckingGeminiKey(true);
+    try {
+      const idToken = await requestUser.getIdToken();
+      if (controller.signal.aborted || authUserRef.current?.uid !== requestUser.uid) return;
+      const response = await fetch('/api/gemini/check', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+          'X-Gemini-API-Key': key,
+        },
+        body: '{}',
+        signal: controller.signal,
+      });
+      const data = (await response.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (controller.signal.aborted || version !== credentialVersionRef.current ||
+          authUserRef.current?.uid !== requestUser.uid) return;
+      if (!response.ok || data.ok !== true) {
+        setGeminiKeyError(data.error || 'Could not connect this Gemini key. Please try again.');
+        return;
+      }
+      personalGeminiKeyRef.current = { uid: requestUser.uid, key };
+      setHasPersonalKey(true);
+      setGeminiKeyDialogOpen(false);
+      setErrorMessage(null);
+    } catch {
+      if (version === credentialVersionRef.current) {
+        setGeminiKeyError(controller.signal.aborted
+          ? 'Checking your key took too long. Please try again.'
+          : 'Could not check your key. Check your connection and try again.');
+      }
+    } finally {
+      window.clearTimeout(timeout);
+      if (version === credentialVersionRef.current) setIsCheckingGeminiKey(false);
+    }
+  };
+
+  const handleDisconnectGeminiKey = () => {
+    clearPersonalGeminiKey();
+    setGeminiKeyDialogOpen(false);
+  };
+
   const takesRef = useRef<GeneratedAudioTake[]>([]);
   takesRef.current = takes;
   const savedAudiosRef = useRef<SavedAudioItem[]>([]);
@@ -165,6 +292,9 @@ function StudioApp() {
     return () => {
       pcmPlayerRef.current?.stop();
       abortControllerRef.current?.abort();
+      keyCheckControllerRef.current?.abort();
+      assistControllerRef.current?.abort();
+      personalGeminiKeyRef.current = null;
       takesRef.current.forEach((t) => URL.revokeObjectURL(t.audioUrl));
       savedAudiosRef.current.forEach((a) => URL.revokeObjectURL(a.audioUrl));
       chaptersRef.current.forEach((c) => {
@@ -190,6 +320,8 @@ function StudioApp() {
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
+      if (authUserRef.current?.uid !== nextUser?.uid) clearPersonalGeminiKey();
+      authUserRef.current = nextUser;
       setUser(nextUser);
       setAuthReady(true);
 
@@ -229,17 +361,23 @@ function StudioApp() {
     });
 
     return unsubscribe;
-  }, []);
+  }, [clearPersonalGeminiKey]);
 
   const handleSignIn = useCallback(async () => {
     setErrorMessage(null);
+    setGeminiKeyError(null);
     setIsSigningIn(true);
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (!msg.includes('popup-closed-by-user')) {
-        setErrorMessage('Google sign-in could not complete. Please allow popups and try again.');
+        const code = (err as { code?: string })?.code;
+        const signInError = code === 'auth/unauthorized-domain'
+          ? 'Google sign-in is not enabled on this website yet. The site owner needs to authorize this domain in Firebase Authentication.'
+          : 'Google sign-in could not complete. Please allow popups and try again.';
+        setErrorMessage(signInError);
+        setGeminiKeyError(signInError);
       }
     } finally {
       setIsSigningIn(false);
@@ -247,6 +385,7 @@ function StudioApp() {
   }, []);
 
   const handleSignOut = useCallback(async () => {
+    clearPersonalGeminiKey();
     try {
       await signOut(auth);
       setActiveStoryId(null);
@@ -258,7 +397,7 @@ function StudioApp() {
     } catch {
       setErrorMessage('Could not sign out cleanly. Please try again.');
     }
-  }, []);
+  }, [clearPersonalGeminiKey]);
 
   const handleSelectTab = (tab: NavTab) => {
     setActiveTab(tab);
@@ -507,13 +646,10 @@ function StudioApp() {
     if (!user) throw new Error('Please sign in with Google first.');
 
     for (let retry = 0; retry < 3; retry++) {
-      const idToken = await user.getIdToken();
+      const headers = await getApiHeaders();
       const response = await fetch('/api/tts/chapter', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
+        headers,
         body: JSON.stringify({
           mode: 'single',
           model: effectiveModel,
@@ -531,6 +667,7 @@ function StudioApp() {
 
       if (response.ok) {
         const blob = await response.blob();
+        signal.throwIfAborted();
         const durationSec = Number(response.headers.get('X-Duration-Sec') || '0');
         const sampleRate = Number(response.headers.get('X-Sample-Rate') || '24000');
         return { blob, durationSec, sampleRate };
@@ -673,6 +810,7 @@ function StudioApp() {
       await handleSignIn();
       return;
     }
+    if (!ensureGeminiConnection()) return;
 
     const candidateModel = overrideModel || model;
     const effectiveModel: TtsModelId =
@@ -683,6 +821,8 @@ function StudioApp() {
     setErrorMessage(null);
     setIsGenerating(true);
     setVideoProgress(null);
+    const requestController = new AbortController();
+    abortControllerRef.current = requestController;
 
     const payload = buildRequestPayload(effectiveModel);
     const voiceLabel =
@@ -710,17 +850,15 @@ function StudioApp() {
     };
 
     try {
-      const idToken = await user.getIdToken();
+      const headers = await getApiHeaders();
 
       // 1. Resilient Binary Chapter-by-Chapter Consistency Pipeline (handles up to 20-30 min videos!)
       if (mode === 'single' && consistencyMode) {
         const planRes = await fetch('/api/tts/plan-chapters', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${idToken}`,
-          },
+          headers,
           body: JSON.stringify({ scriptText: scriptText.trim(), maxChapterChars: 1550 }),
+          signal: requestController.signal,
         });
 
         const planData = (await planRes.json()) as { chapters?: string[]; error?: string };
@@ -752,10 +890,7 @@ function StudioApp() {
 
         const response = await fetch('/api/tts/stream', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${idToken}`,
-          },
+          headers,
           body: JSON.stringify(payload),
           signal: controller.signal,
         });
@@ -830,11 +965,9 @@ function StudioApp() {
         // 3. Single-Pass Unary WAV Synthesis
         const response = await fetch('/api/tts/generate', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${idToken}`,
-          },
+          headers,
           body: JSON.stringify(payload),
+          signal: requestController.signal,
         });
 
         const data = (await response.json()) as {
@@ -845,6 +978,7 @@ function StudioApp() {
           sampleRate?: number;
           error?: string;
         };
+        requestController.signal.throwIfAborted();
 
         if (!response.ok || !data.audioBase64) {
           throw new Error(data.error || 'Failed to generate Bengali speech.');
@@ -887,6 +1021,7 @@ function StudioApp() {
 
   const handleResumeChapters = async () => {
     if (!user || chapters.length === 0 || isGenerating) return;
+    if (!ensureGeminiConnection()) return;
     setErrorMessage(null);
     setIsGenerating(true);
 
@@ -918,6 +1053,7 @@ function StudioApp() {
 
   const handleRegenerateChapter = async (chapterIndex: number) => {
     if (!user || isGenerating || retakingChapterIdx !== null) return;
+    if (!ensureGeminiConnection()) return;
     const target = chapters[chapterIndex];
     if (!target) return;
 
@@ -987,6 +1123,7 @@ function StudioApp() {
       await handleSignIn();
       return;
     }
+    if (!ensureGeminiConnection()) return;
     const trimmed = scriptText.trim();
     if (!trimmed || isGenerating) return;
 
@@ -1113,6 +1250,7 @@ function StudioApp() {
       await handleSignIn();
       return;
     }
+    if (!ensureGeminiConnection()) return;
 
     const promptOrDraft =
       action === 'write'
@@ -1125,16 +1263,16 @@ function StudioApp() {
 
     setErrorMessage(null);
     setIsAssisting(true);
+    const controller = new AbortController();
+    assistControllerRef.current = controller;
     try {
-      const idToken = await user.getIdToken();
+      const headers = await getApiHeaders();
       const presetObj = STORYTELLING_PRESETS.find((p) => p.id === stylePreset);
 
       const response = await fetch('/api/story/assist', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
+        headers,
+        signal: controller.signal,
         body: JSON.stringify({
           action,
           mode,
@@ -1152,6 +1290,7 @@ function StudioApp() {
         turns?: Array<{ speakerSlot: 1 | 2; text: string }>;
         error?: string;
       };
+      controller.signal.throwIfAborted();
 
       if (!response.ok || !data.scriptText) {
         throw new Error(data.error || 'Story assistant could not process your request.');
@@ -1173,9 +1312,11 @@ function StudioApp() {
         setTitle(topic.slice(0, 80));
       }
     } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : 'Story assistant encountered an error.',
-      );
+      if ((err as Error)?.name !== 'AbortError') {
+        setErrorMessage(
+          err instanceof Error ? err.message : 'Story assistant encountered an error.',
+        );
+      }
     } finally {
       setIsAssisting(false);
     }
@@ -1192,6 +1333,34 @@ function StudioApp() {
         onSignIn={() => void handleSignIn()}
         onSignOut={() => void handleSignOut()}
         savedCount={savedStories.length + savedAudios.length}
+        hasPersonalKey={hasPersonalKey}
+        geminiKeyBusy={isCheckingGeminiKey}
+        onManageGeminiKey={() => {
+          if (isGenerating || isStreaming || isAssisting || retakingChapterIdx !== null) {
+            setErrorMessage('Finish or stop generation before changing your Gemini connection.');
+            return;
+          }
+          setGeminiKeyError(null);
+          setGeminiKeyDialogOpen(true);
+        }}
+      />
+
+      <GeminiKeyDialog
+        open={geminiKeyDialogOpen}
+        connected={hasPersonalKey}
+        signedIn={Boolean(user)}
+        busy={isCheckingGeminiKey || isSigningIn}
+        error={geminiKeyError}
+        onClose={() => {
+          credentialVersionRef.current += 1;
+          keyCheckControllerRef.current?.abort();
+          setIsCheckingGeminiKey(false);
+          setGeminiKeyError(null);
+          setGeminiKeyDialogOpen(false);
+        }}
+        onConnect={handleConnectGeminiKey}
+        onDisconnect={handleDisconnectGeminiKey}
+        onSignIn={() => void handleSignIn()}
       />
 
       <main className="flex-1">
