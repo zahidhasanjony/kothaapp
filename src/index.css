@@ -1,0 +1,46 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Fraunces", "Noto Serif Bengali", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", "Hind Siliguri", system-ui, -apple-system, sans-serif;
+  --font-bengali-serif: "Noto Serif Bengali", "Fraunces", Georgia, serif;
+  --font-bengali-sans: "Hind Siliguri", "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    color: #111827;
+    background-color: #f8f9fa;
+  }
+
+  h1, h2 {
+    text-wrap: balance;
+  }
+
+  button,
+  [role="button"] {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-bengali-serif {
+  font-family: var(--font-bengali-serif);
+}
+
+.font-bengali-sans {
+  font-family: var(--font-bengali-sans);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

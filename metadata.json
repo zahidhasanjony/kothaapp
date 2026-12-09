@@ -1,0 +1,6 @@
+{
+  "name": "KothaKatha — Bengali Storytelling TTS Studio",
+  "description": "Generate natural Bengali storytelling speech across all Gemini TTS models with Google sign-in, voice design, dual-speaker audio drama, and a personal cloud story library.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

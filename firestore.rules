@@ -1,0 +1,285 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Phase 3: Hardened Global Primitives
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAllowedModel(model) {
+      return model is string && (
+        model == 'gemini-3.8-flash-lite-tts' ||
+        model == 'gemini-3.8-flash-tts' ||
+        model == 'gemini-2.5-pro-preview-tts' ||
+        model == 'gemini-2.5-flash-preview-tts'
+      );
+    }
+
+    function isDialogueCapableModel(model) {
+      return model is string && (
+        model == 'gemini-3.8-flash-tts' ||
+        model == 'gemini-2.5-pro-preview-tts' ||
+        model == 'gemini-2.5-flash-preview-tts'
+      );
+    }
+
+    function isAllowedVoice(voice) {
+      return voice is string && voice in [
+        'Puck', 'Umbriel', 'Algieba', 'Enceladus', 'Charon',
+        'Schedar', 'Achird', 'Orus', 'Alnilam', 'Iapetus',
+        'Sadaltager', 'Zubenelgenubi', 'Rasalgethi', 'Algenib', 'Fenrir',
+        'Sadachbia', 'Sulafat', 'Vindemiatrix', 'Achernar', 'Despina',
+        'Kore', 'Gacrux', 'Callirrhoe', 'Aoede', 'Zephyr',
+        'Erinome', 'Leda', 'Autonoe', 'Laomedeia', 'Pulcherrima'
+      ];
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'displayName',
+          'email',
+          'preferredModel',
+          'preferredVoice',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'displayName',
+          'email',
+          'photoURL',
+          'preferredModel',
+          'preferredVoice',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.ownerId is string &&
+        data.ownerId == request.auth.uid &&
+        data.ownerId == userId &&
+        isValidId(data.ownerId) &&
+        data.displayName is string &&
+        data.displayName.size() >= 1 &&
+        data.displayName.size() <= 120 &&
+        data.email is string &&
+        data.email.size() >= 3 &&
+        data.email.size() <= 254 &&
+        (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 512)) &&
+        isAllowedModel(data.preferredModel) &&
+        isAllowedVoice(data.preferredVoice) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStoryScript(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'title',
+          'mode',
+          'model',
+          'voiceName',
+          'stylePreset',
+          'stylePrompt',
+          'scriptText',
+          'speakerOneName',
+          'speakerOneVoice',
+          'speakerOneStyle',
+          'speakerTwoName',
+          'speakerTwoVoice',
+          'speakerTwoStyle',
+          'characterCount',
+          'lastDurationSec',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'title',
+          'mode',
+          'model',
+          'voiceName',
+          'stylePreset',
+          'stylePrompt',
+          'scriptText',
+          'speakerOneName',
+          'speakerOneVoice',
+          'speakerOneStyle',
+          'speakerTwoName',
+          'speakerTwoVoice',
+          'speakerTwoStyle',
+          'characterCount',
+          'lastDurationSec',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.ownerId is string &&
+        data.ownerId == request.auth.uid &&
+        data.ownerId == userId &&
+        isValidId(data.ownerId) &&
+        data.title is string &&
+        data.title.size() >= 1 &&
+        data.title.size() <= 140 &&
+        data.mode is string &&
+        (data.mode == 'single' || data.mode == 'dialogue') &&
+        isAllowedModel(data.model) &&
+        (data.mode != 'dialogue' || isDialogueCapableModel(data.model)) &&
+        isAllowedVoice(data.voiceName) &&
+        data.stylePreset is string &&
+        data.stylePreset.size() >= 1 &&
+        data.stylePreset.size() <= 64 &&
+        data.stylePrompt is string &&
+        data.stylePrompt.size() >= 1 &&
+        data.stylePrompt.size() <= 500 &&
+        data.scriptText is string &&
+        data.scriptText.size() >= 1 &&
+        data.scriptText.size() <= 30000 &&
+        data.speakerOneName is string &&
+        data.speakerOneName.size() >= 1 &&
+        data.speakerOneName.size() <= 40 &&
+        isAllowedVoice(data.speakerOneVoice) &&
+        data.speakerOneStyle is string &&
+        data.speakerOneStyle.size() >= 1 &&
+        data.speakerOneStyle.size() <= 240 &&
+        data.speakerTwoName is string &&
+        data.speakerTwoName.size() >= 1 &&
+        data.speakerTwoName.size() <= 40 &&
+        isAllowedVoice(data.speakerTwoVoice) &&
+        data.speakerTwoStyle is string &&
+        data.speakerTwoStyle.size() >= 1 &&
+        data.speakerTwoStyle.size() <= 240 &&
+        data.characterCount is int &&
+        data.characterCount >= 0 &&
+        data.characterCount <= 30000 &&
+        data.lastDurationSec is number &&
+        data.lastDurationSec >= 0 &&
+        data.lastDurationSec <= 7200 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function hasValidParentUser(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId)) &&
+        get(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid;
+    }
+
+    // Collection 1: /users/{userId} (PII Isolated — Strictly Owner Only, No List)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        request.auth.uid == userId &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action 1: Update studio preferences
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'preferredModel',
+            'preferredVoice',
+            'updatedAt'
+          ]) ||
+          // Action 2: Update display profile fields
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName',
+            'photoURL',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if false;
+
+      // Collection 2: /users/{userId}/stories/{storyId} (Master Gate + Owner Enforced)
+      match /stories/{storyId} {
+        allow get: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(storyId) &&
+          request.auth.uid == userId &&
+          existing().ownerId == request.auth.uid &&
+          hasValidParentUser(userId);
+
+        allow list: if isSignedIn() &&
+          request.auth.uid == userId &&
+          resource.data.ownerId == request.auth.uid &&
+          exists(/databases/$(database)/documents/users/$(userId));
+
+        allow create: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(storyId) &&
+          request.auth.uid == userId &&
+          isValidStoryScript(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          hasValidParentUser(userId);
+
+        allow update: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(storyId) &&
+          isValidStoryScript(incoming(), userId) &&
+          request.auth.uid == userId &&
+          existing().ownerId == request.auth.uid &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          hasValidParentUser(userId) &&
+          (
+            // Action: Save edited Bengali story manuscript & TTS settings
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title',
+              'mode',
+              'model',
+              'voiceName',
+              'stylePreset',
+              'stylePrompt',
+              'scriptText',
+              'speakerOneName',
+              'speakerOneVoice',
+              'speakerOneStyle',
+              'speakerTwoName',
+              'speakerTwoVoice',
+              'speakerTwoStyle',
+              'characterCount',
+              'lastDurationSec',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(storyId) &&
+          request.auth.uid == userId &&
+          existing().ownerId == request.auth.uid &&
+          hasValidParentUser(userId);
+      }
+    }
+  }
+}

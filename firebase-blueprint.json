@@ -1,0 +1,230 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile and default Bengali TTS studio preferences.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the account owner."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "User display name from Google sign-in."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254,
+          "description": "Verified Gmail address from Google sign-in."
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 512,
+          "description": "Optional Google profile avatar URL."
+        },
+        "preferredModel": {
+          "type": "string",
+          "enum": [
+            "gemini-3.8-flash-lite-tts",
+            "gemini-3.8-flash-tts",
+            "gemini-2.5-pro-preview-tts",
+            "gemini-2.5-flash-preview-tts"
+          ],
+          "description": "Default Gemini TTS model for the studio."
+        },
+        "preferredVoice": {
+          "type": "string",
+          "enum": [
+            "Puck", "Umbriel", "Algieba", "Enceladus", "Charon", "Schedar", "Achird", "Orus", "Alnilam", "Iapetus",
+            "Sadaltager", "Zubenelgenubi", "Rasalgethi", "Algenib", "Fenrir", "Sadachbia",
+            "Sulafat", "Vindemiatrix", "Achernar", "Despina", "Kore", "Gacrux", "Callirrhoe", "Aoede", "Zephyr",
+            "Erinome", "Leda", "Autonoe", "Laomedeia", "Pulcherrima"
+          ],
+          "description": "Default Gemini prebuilt narrator voice."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "displayName",
+        "email",
+        "preferredModel",
+        "preferredVoice",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StoryScript": {
+      "title": "StoryScript",
+      "description": "A saved Bengali storytelling script and its Gemini TTS narration settings.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the story owner."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140,
+          "description": "Bengali or English title of the story."
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["single", "dialogue"],
+          "description": "Whether the narration uses a single voice or two speakers."
+        },
+        "model": {
+          "type": "string",
+          "enum": [
+            "gemini-3.8-flash-lite-tts",
+            "gemini-3.8-flash-tts",
+            "gemini-2.5-pro-preview-tts",
+            "gemini-2.5-flash-preview-tts"
+          ],
+          "description": "Selected Gemini TTS model ID."
+        },
+        "voiceName": {
+          "type": "string",
+          "enum": [
+            "Puck", "Umbriel", "Algieba", "Enceladus", "Charon", "Schedar", "Achird", "Orus", "Alnilam", "Iapetus",
+            "Sadaltager", "Zubenelgenubi", "Rasalgethi", "Algenib", "Fenrir", "Sadachbia",
+            "Sulafat", "Vindemiatrix", "Achernar", "Despina", "Kore", "Gacrux", "Callirrhoe", "Aoede", "Zephyr",
+            "Erinome", "Leda", "Autonoe", "Laomedeia", "Pulcherrima"
+          ],
+          "description": "Primary narrator voice for single-speaker mode."
+        },
+        "stylePreset": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Storytelling genre preset key."
+        },
+        "stylePrompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "Voice design and Bengali storytelling direction passed to speechMetadata.style."
+        },
+        "scriptText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30000,
+          "description": "Bengali story script text (or Speaker: line formatted dialogue script)."
+        },
+        "speakerOneName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "First speaker label in dialogue mode."
+        },
+        "speakerOneVoice": {
+          "type": "string",
+          "enum": [
+            "Puck", "Umbriel", "Algieba", "Enceladus", "Charon", "Schedar", "Achird", "Orus", "Alnilam", "Iapetus",
+            "Sadaltager", "Zubenelgenubi", "Rasalgethi", "Algenib", "Fenrir", "Sadachbia",
+            "Sulafat", "Vindemiatrix", "Achernar", "Despina", "Kore", "Gacrux", "Callirrhoe", "Aoede", "Zephyr",
+            "Erinome", "Leda", "Autonoe", "Laomedeia", "Pulcherrima"
+          ],
+          "description": "First speaker prebuilt Gemini voice."
+        },
+        "speakerOneStyle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240,
+          "description": "First speaker voice persona style."
+        },
+        "speakerTwoName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Second speaker label in dialogue mode."
+        },
+        "speakerTwoVoice": {
+          "type": "string",
+          "enum": [
+            "Puck", "Umbriel", "Algieba", "Enceladus", "Charon", "Schedar", "Achird", "Orus", "Alnilam", "Iapetus",
+            "Sadaltager", "Zubenelgenubi", "Rasalgethi", "Algenib", "Fenrir", "Sadachbia",
+            "Sulafat", "Vindemiatrix", "Achernar", "Despina", "Kore", "Gacrux", "Callirrhoe", "Aoede", "Zephyr",
+            "Erinome", "Leda", "Autonoe", "Laomedeia", "Pulcherrima"
+          ],
+          "description": "Second speaker prebuilt Gemini voice."
+        },
+        "speakerTwoStyle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240,
+          "description": "Second speaker voice persona style."
+        },
+        "characterCount": {
+          "type": "integer",
+          "description": "Length of the Bengali script in characters."
+        },
+        "lastDurationSec": {
+          "type": "number",
+          "description": "Duration in seconds of the most recently generated narration."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the story was saved."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the story was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "mode",
+        "model",
+        "voiceName",
+        "stylePreset",
+        "stylePrompt",
+        "scriptText",
+        "speakerOneName",
+        "speakerOneVoice",
+        "speakerOneStyle",
+        "speakerTwoName",
+        "speakerTwoVoice",
+        "speakerTwoStyle",
+        "characterCount",
+        "lastDurationSec",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profile containing Gmail identity and default studio preferences."
+    },
+    "/users/{userId}/stories/{storyId}": {
+      "schema": { "$ref": "#/entities/StoryScript" },
+      "description": "User's saved Bengali storytelling scripts and TTS configuration presets."
+    }
+  }
+}
